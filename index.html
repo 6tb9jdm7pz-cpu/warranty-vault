@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="حافظ الضمانات" />
+  <title>حافظ الضمانات</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --danger: #ef4444; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { margin: 0 0 12px; font-size: 1.4rem; }
+    .card { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    input, button { padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; font-size: 0.95rem; }
+    input { background: #0f172a; color: var(--text); flex: 1; min-width: 160px; }
+    button { background: var(--accent); color: #052e16; font-weight: 700; border: none; cursor: pointer; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--danger); color: #fff; }
+    .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid #334155; }
+    .meta { color: var(--muted); font-size: 0.85rem; }
+    .status { font-size: 0.9rem; color: #34d399; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>حافظ الضمانات</h1>
+
+    <div class="card">
+      <div class="row">
+        <input id="itemName" placeholder="اسم الجهاز أو الفاتورة (مثال: مكيف المجلس)" />
+        <input id="itemDate" type="date" />
+        <button onclick="addItem()">إضافة</button>
+      </div>
+      <div id="list"></div>
+      <div class="row" style="margin-top:10px;">
+        <button class="secondary" onclick="exportJson()">تصدير JSON</button>
+        <button class="secondary" onclick="document.getElementById('importFile').click()">استيراد JSON</button>
+        <input id="importFile" type="file" accept=".json,application/json" style="display:none" onchange="importJson(event)" />
+        <button class="secondary" onclick="shareWhatsApp()">مشاركة واتساب</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="apiKey" type="password" placeholder="مفتاح Gemini API" />
+        <button class="secondary" onclick="saveKey()">حفظ المفتاح</button>
+        <button class="secondary" onclick="testConnection()">اختبار الاتصال</button>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'warranty_vault_items_v1';
+    const API_KEY_STORAGE = 'warranty_vault_gemini_key_v1';
+
+    let items = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    document.getElementById('apiKey').value = localStorage.getItem(API_KEY_STORAGE) || '';
+
+    function render() {
+      const el = document.getElementById('list');
+      if (!items.length) {
+        el.innerHTML = '<div class="meta">لا توجد ضمانات محفوظة بعد.</div>';
+        return;
+      }
+      el.innerHTML = items.map((it, idx) => `
+        <div class="item">
+          <div>
+            <div><strong>${escapeHtml(it.name)}</strong></div>
+            <div class="meta">ينتهي: ${it.date || 'غير محدد'}</div>
+          </div>
+          <button class="danger" onclick="removeItem(${idx})">حذف</button>
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function addItem() {
+      const name = document.getElementById('itemName').value.trim();
+      const date = document.getElementById('itemDate').value;
+      if (!name) return;
+      items.unshift({ name, date });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      document.getElementById('itemName').value = '';
+      render();
+    }
+
+    function removeItem(idx) {
+      items.splice(idx, 1);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      render();
+    }
+
+    function exportJson() {
+      const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'warranty-backup.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importJson(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (Array.isArray(parsed)) {
+            items = parsed;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+            render();
+            setStatus('تم استيراد النسخة الاحتياطية بنجاح.');
+          }
+        } catch { setStatus('تعذر قراءة ملف JSON.'); }
+      };
+      reader.readAsText(file);
+    }
+
+    function shareWhatsApp() {
+      const text = 'ملخص الضمانات:\n' + items.map(i => `- ${i.name} (${i.date || 'بدون تاريخ'})`).join('\n');
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+    }
+
+    function saveKey() {
+      const key = document.getElementById('apiKey').value.trim();
+      localStorage.setItem(API_KEY_STORAGE, key);
+      setStatus(key ? 'تم حفظ المفتاح محلياً.' : 'تم مسح المفتاح.');
+    }
+
+    async function testConnection() {
+      const key = (document.getElementById('apiKey').value || localStorage.getItem(API_KEY_STORAGE) || '').trim();
+      if (!key) return setStatus('أدخل مفتاح Gemini API أولاً.');
+      setStatus('جاري اختبار الاتصال...');
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+        setStatus(res.ok ? 'الاتصال ناجح مع Gemini API.' : `فشل الاتصال (رمز ${res.status}).`);
+      } catch { setStatus('تعذر الوصول إلى الخدمة.'); }
+    }
+
+    function setStatus(msg) { document.getElementById('status').textContent = msg; }
+    render();
+  </script>
+</body>
+</html>
